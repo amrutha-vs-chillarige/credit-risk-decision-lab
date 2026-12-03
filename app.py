@@ -21,6 +21,10 @@ from sklearn.metrics import (
     confusion_matrix,
 )
 
+from rag.retrieval import build_vector_index
+from rag.hybrid_retrieval import build_bm25_index, hybrid_search
+from rag.generation import generate_answer
+
 # ============================================================
 # 1. PAGE CONFIGURATION AND THEME
 # ============================================================
@@ -395,6 +399,13 @@ rf_model = data["rf_model"]
 n_customers = len(y)
 overall_default_rate = float(y.mean())
 
+@st.cache_resource
+def load_rag_indexes():
+    vector_index, chunks = build_vector_index()
+    bm25_index = build_bm25_index(chunks)
+    return vector_index, bm25_index, chunks
+
+
 # ============================================================
 # 4. NAVIGATION
 # ============================================================
@@ -406,6 +417,7 @@ pages = [
     "Capacity",
     "Features",
     "Findings",
+    "Risk Analyst",
 ]
 
 if "main_navigation" not in st.session_state:
@@ -1750,6 +1762,56 @@ elif page == "Findings":
         "to approve, reject or price real loans."
     )
 
+elif page == "Risk Analyst":
+
+    section_intro(
+        "Risk Analyst",
+        "Ask questions about credit risk concepts and supporting guidance. "
+        "Answers are grounded in the project's knowledge base.",
+    )
+
+    with st.form("risk_analyst_form"):
+        question = st.text_input(
+            "Ask a credit risk question",
+            placeholder="e.g. Why is human oversight important in credit risk modelling?",
+        )
+        submitted = st.form_submit_button("Get answer", type="primary")
+
+    if submitted and question.strip():
+        try:
+            with st.spinner("Searching the knowledge base and generating an answer..."):
+                vector_index, bm25_index, chunks = load_rag_indexes()
+                retrieved_chunks = hybrid_search(
+                    question.strip(), vector_index, bm25_index, chunks, top_k=5
+                )
+                answer = generate_answer(question.strip(), retrieved_chunks)
+
+            st.subheader("Answer")
+            st.write(answer)
+
+            with st.expander("View retrieved evidence"):
+                for i, chunk in enumerate(retrieved_chunks, start=1):
+                    st.markdown(f"**[{i}] {chunk.get('title', 'Source')}**")
+                    st.caption(chunk.get("source_name", ""))
+
+                    # Show retrieved text literally; don't render embedded Markdown headings
+                    with st.container(border=True):
+                        source_url = chunk.get("source_url")
+                        source_name = chunk.get("source", "Retrieved source")
+
+                        st.caption(source_name)
+                        st.text(chunk.get("text", "").strip())
+
+                        if source_url:
+                            st.markdown(f"[Open source]({source_url})")
+        except Exception as exc:
+            st.error(f"The Risk Analyst could not complete the request: {exc}")
+
+    st.caption(
+        "Educational decision support only. This tool does not make or approve lending decisions."
+    )
+
+
 # ============================================================
 # FOOTER
 # ============================================================
@@ -1771,3 +1833,4 @@ st.markdown(
     """).strip(),
     unsafe_allow_html=True,
 )
+
