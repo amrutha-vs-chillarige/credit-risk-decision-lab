@@ -6,3 +6,8 @@ plotly
 scikit-learn
 openpyxl
 xlrd
+python-dotenv
+google-genai
+faiss-cpu
+sentence-transformers
+rank-bm25
